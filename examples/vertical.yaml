@@ -1,0 +1,38 @@
+type: custom:watiu-flux-card
+title: Flux ara
+layout: vertical
+entities:
+  grid:
+    entity: sensor.grid_power            # + = import (use invert: true if your sensor is the other way round)
+    invert: true
+    price: sensor.electricity_price      # €/kWh
+    price_export: sensor.export_price    # €/kWh
+    period:
+      entity: sensor.electricity_price
+      attribute: period                  # P1 / P2 / P3 (Spanish 2.0TD tariff)
+    energy_in: sensor.grid_import_energy
+    energy_out: sensor.grid_export_energy
+  solar:
+    entity: sensor.solar_power
+    parts:
+      - { entity: sensor.inverter_1_power, name: FV1 }
+      - { entity: sensor.inverter_2_power, name: FV2 }
+    energy: [sensor.inverter_1_energy, sensor.inverter_2_energy]
+  battery:
+    entity: sensor.battery_power         # + = discharge
+    invert: true
+    soc: sensor.battery_soc
+    capacity: 5                          # kWh
+    energy_in: sensor.battery_charge_today
+    energy_out: sensor.battery_discharge_today
+  home:
+    entity: sensor.home_power
+rest:
+  name: Resta
+devices:
+  - { entity: sensor.heat_pump_power, energy: sensor.heat_pump_energy, name: Aerotèrmia, icon: mdi:heat-pump, color: '#9B59B6' }
+  - { entity: sensor.water_heater_power, energy: sensor.water_heater_energy, name: Termo, icon: mdi:water-boiler, color: '#E67E22', surplus: true }
+  - { entity: sensor.ev_charger_power, energy: sensor.ev_charger_energy, name: Cotxe, icon: mdi:car-electric, color: '#3498DB', surplus: true }
+  - { entity: sensor.pool_pump_power, energy: sensor.pool_pump_energy, name: Piscina, icon: mdi:pool, color: '#1ABC9C', surplus: true }
+  - { entity: sensor.office_power, energy: sensor.office_energy, name: Estudi, icon: mdi:desk, color: '#4F7BE0' }
+  - { entity: sensor.fridge_power, energy: sensor.fridge_energy, name: Nevera, icon: mdi:fridge, color: '#5DADE2' }
