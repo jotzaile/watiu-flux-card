@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.0 — 2026-12-11
+- Per-device `surplus_min`: a device only glows when the surplus can cover its power.
+- `surplus_battery_soc` (default 80): above this charge, solar going into the battery also counts as surplus.
+
 ## 0.3.0 — 2026-12-10
 - "Rest" node: home consumption not covered by any measured device.
 - Grid node coloured by tariff period (peak / mid / off-peak) with live cost in €/h.

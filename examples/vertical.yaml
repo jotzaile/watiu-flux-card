@@ -31,8 +31,8 @@ rest:
   name: Resta
 devices:
   - { entity: sensor.heat_pump_power, energy: sensor.heat_pump_energy, name: Aerotèrmia, icon: mdi:heat-pump, color: '#9B59B6' }
-  - { entity: sensor.water_heater_power, energy: sensor.water_heater_energy, name: Termo, icon: mdi:water-boiler, color: '#E67E22', surplus: true }
-  - { entity: sensor.ev_charger_power, energy: sensor.ev_charger_energy, name: Cotxe, icon: mdi:car-electric, color: '#3498DB', surplus: true }
-  - { entity: sensor.pool_pump_power, energy: sensor.pool_pump_energy, name: Piscina, icon: mdi:pool, color: '#1ABC9C', surplus: true }
+  - { entity: sensor.water_heater_power, energy: sensor.water_heater_energy, name: Termo, icon: mdi:water-boiler, color: '#E67E22', surplus: true, surplus_min: 1500 }
+  - { entity: sensor.ev_charger_power, energy: sensor.ev_charger_energy, name: Cotxe, icon: mdi:car-electric, color: '#3498DB', surplus: true, surplus_min: 2200 }
+  - { entity: sensor.pool_pump_power, energy: sensor.pool_pump_energy, name: Piscina, icon: mdi:pool, color: '#1ABC9C', surplus: true, surplus_min: 500 }
   - { entity: sensor.office_power, energy: sensor.office_energy, name: Estudi, icon: mdi:desk, color: '#4F7BE0' }
   - { entity: sensor.fridge_power, energy: sensor.fridge_energy, name: Nevera, icon: mdi:fridge, color: '#5DADE2' }

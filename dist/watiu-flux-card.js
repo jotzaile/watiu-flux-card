@@ -8,7 +8,8 @@
  * layout: vertical            # horizontal (per defecte) o vertical
  * max_watts: 2000             # a partir d'aquí la boleta va a la velocitat màxima
  * width_watts: 6000           # potència que dona el gruix màxim de línia
- * surplus_watts: 300          # excedent a partir del qual es ressalten els aparells «surplus»
+ * surplus_watts: 300          # excedent per defecte per ressaltar els aparells «surplus»
+ * surplus_battery_soc: 80     # a partir d'aquesta càrrega, el que va a la bateria també compta com a excedent
  * entities:
  *   grid:
  *     entity: sensor.x        # + = compra (invert: true si és al revés)
@@ -30,9 +31,9 @@
  *   home: { entity: sensor.x }
  * rest: { name: Resta }       # node amb el consum no mesurat (false per amagar-lo)
  * devices:
- *   - { entity: sensor.x, energy: sensor.kwh, name: Termo, icon: mdi:water-boiler, color: '#E67E22', surplus: true }
+ *   - { entity: sensor.x, energy: sensor.kwh, name: Termo, icon: mdi:water-boiler, color: '#E67E22', surplus: true, surplus_min: 1500 }
  */
-const VERSIO = '0.3.0';
+const VERSIO = '0.4.0';
 
 const COLORS = { solar: '#FF9800', grid: '#A280DB', battery: '#F06292', home: '#FF9800', rest: '#7F8C8D' };
 const ICONS = { solar: 'mdi:solar-power-variant', grid: 'mdi:transmission-tower', battery: 'mdi:home-battery', home: 'mdi:home', rest: 'mdi:help-circle-outline' };
@@ -56,7 +57,7 @@ class WatiuFluxCard extends HTMLElement {
     const devices = [...(config.devices || [])];
     const restCfg = config.rest === false ? null : { name: 'Resta', icon: ICONS.rest, color: COLORS.rest, ...(config.rest || {}) };
     if (restCfg && config.entities.home && config.entities.home.entity) devices.push({ ...restCfg, _rest: true });
-    this._config = { max_watts: 2000, width_watts: 6000, surplus_watts: 300, hide_inactive_devices: false, ...config, devices };
+    this._config = { max_watts: 2000, width_watts: 6000, surplus_watts: 300, surplus_battery_soc: 80, hide_inactive_devices: false, ...config, devices };
     this._mode = 'ara';
     this._kwh = null;
     this._built = false;
@@ -357,15 +358,20 @@ class WatiuFluxCard extends HTMLElement {
     }
     this._posa('home', fmt(casa), '', propi, false);
 
-    // Aparells; els marcats «surplus» es ressalten quan sobra sol i estan aturats
+    // Aparells; els marcats «surplus» es ressalten quan sobra prou sol per engegar-los.
+    // Disponible = el sol que es ven + el que carrega la bateria, si ja és prou plena.
     const sobra = exp >= this._config.surplus_watts;
+    const socAra = ent.battery ? this._num(ent.battery.soc) : null;
+    const bateriaPlena = socAra != null && socAra >= this._config.surplus_battery_soc;
+    const disponible = s2g + (bateriaPlena ? s2b : 0);
     this._geo.dev.forEach((d, i) => {
       const w = dw[i];
       this._posa(`dev${i}`, fmt(w), '', '', w < 1);
       const el = this._node(`dev${i}`);
       if (!el) return;
       el.classList.toggle('amagat', this._config.hide_inactive_devices && w < 1 && !d._rest);
-      el.classList.toggle('convida', !!d.surplus && sobra && w < 1);
+      const cal = d.surplus_min != null ? d.surplus_min : this._config.surplus_watts;
+      el.classList.toggle('convida', !!d.surplus && w < 1 && disponible >= cal);
     });
     this._capcalera(sobra ? `Sobren ${fmt(exp)}` : 'Ara');
   }

@@ -19,7 +19,7 @@ Each line carries one dot that moves faster the more power flows through it, and
 - **Line width** proportional to power, so you see at a glance where the energy goes.
 - **Home ring** with the share of solar, battery and grid, plus a "% own" label.
 - **Battery** fill level and time until empty or full.
-- **Surplus hint.** Devices marked `surplus: true` glow when you are exporting and they are off: the water heater, the car, the pool pump.
+- **Surplus hint.** Devices marked `surplus: true` glow when they are off and the solar surplus is enough to run them (`surplus_min`): the water heater, the car, the pool pump.
 - **Several inverters** shown separately inside the solar node.
 - **Today view.** Tap the card to switch from live power to today's kWh for every node, read from Home Assistant's long-term statistics.
 - **No dependencies.** One JavaScript file, no build step.
@@ -64,7 +64,8 @@ A complete example is in [`examples/vertical.yaml`](examples/vertical.yaml).
 | `layout` | `horizontal` | `horizontal` or `vertical` (grid, solar and battery on top, devices below). |
 | `max_watts` | `2000` | Power at which a dot reaches its maximum speed (0.75 s per line; 6 s near zero). |
 | `width_watts` | `6000` | Power that gives the thickest line. |
-| `surplus_watts` | `300` | Export power from which `surplus` devices are highlighted. |
+| `surplus_watts` | `300` | Default surplus needed to highlight a `surplus` device. |
+| `surplus_battery_soc` | `80` | From this battery charge (%), solar going into the battery also counts as surplus. |
 | `hide_inactive_devices` | `false` | Hide devices at 0 W. |
 | `rest` | `{ name: Rest }` | Unmeasured-consumption node. `false` to hide it. Needs `entities.home`. |
 
@@ -76,7 +77,7 @@ A complete example is in [`examples/vertical.yaml`](examples/vertical.yaml).
 
 **`entities.home`**: `entity`. If omitted, home consumption is computed from the balance.
 
-**`devices[]`**: `entity` (W or kW), `energy` (kWh, for the today view), `name`, `icon`, `color`, `invert`, `surplus`.
+**`devices[]`**: `entity` (W or kW), `energy` (kWh, for the today view), `name`, `icon`, `color`, `invert`, `surplus`, `surplus_min` (W the device needs; it only glows when the surplus covers it).
 
 All nodes accept `name` and `icon`. Tapping a node opens its entity; tapping anywhere else switches between *now* and *today*.
 
