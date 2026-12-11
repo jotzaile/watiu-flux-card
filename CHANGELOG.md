@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.1 — 2026-12-11
+- Vertical layout: bigger circles, and text that scales with the card instead of having a fixed minimum size, so values no longer spill out of the circles on phones.
+- Nodes with four lines (grid, battery) use a smaller icon so everything fits.
+- Shorter Spanish battery texts ("llena 22 min").
+- The title now uses the theme's text colour.
+
 ## 0.5.0 — 2026-12-11
 - Translations: Catalan, Spanish and English. The card follows Home Assistant's language; `language` forces one.
 - Number format options: `kw_threshold`, `kw_decimals`, `w_decimals`, `kwh_decimals`.

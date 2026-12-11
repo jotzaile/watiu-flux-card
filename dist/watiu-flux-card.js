@@ -41,7 +41,7 @@
  * kwh_decimals: 1            # decimals en kWh (per defecte, 1 per sota de 10 kWh i 0 per sobre)
  * currency: €                # símbol de la moneda del cost
  */
-const VERSIO = '0.5.0';
+const VERSIO = '0.5.1';
 
 const COLORS = { solar: '#FF9800', grid: '#A280DB', battery: '#F06292', home: '#FF9800', rest: '#7F8C8D' };
 const ICONS = { solar: 'mdi:solar-power-variant', grid: 'mdi:transmission-tower', battery: 'mdi:home-battery', home: 'mdi:home', rest: 'mdi:help-circle-outline' };
@@ -68,7 +68,7 @@ const TEXTOS = {
     now: 'Ahora', today: 'Hoy', surplus: 'Sobran {v}', see_today: 'ver hoy', see_now: 'ver ahora',
     toggle: 'Cambia entre la potencia actual y la energía de hoy',
     loading: 'Cargando…', no_data: 'Sin datos de hoy',
-    empty_in: 'vacía en {t}', full_in: 'llena en {t}', own: '{p} % propio', sold: 'vendido {v}',
+    empty_in: 'vacía {t}', full_in: 'llena {t}', own: '{p} % propio', sold: 'vendido {v}',
     mix: 'Sol {a} % · Batería {b} % · Red {c} %',
     need: 'Hay que definir al menos entities.grid o entities.solar',
     desc: 'Flujo de energía con tantos aparatos como quieras.',
@@ -175,7 +175,9 @@ class WatiuFluxCard extends HTMLElement {
     const corba = (sx, sy, ex, ey) => `M${sx.toFixed(1)} ${sy.toFixed(1)} C${(sx + (ex - sx) * 0.5).toFixed(1)} ${sy.toFixed(1)} ${ex} ${(sy + (ey - sy) * 0.5).toFixed(1)} ${ex} ${ey}`;
 
     if (this._config.layout === 'vertical') {
-      const X = [95, 260, 425], YT = 75, YC = 225, Y0 = 375, PASV = 150;
+      // Cercles més grans que en horitzontal: en un mòbil la targeta fa uns 350 px d'amplada
+      const R = 58, RH = 62;
+      const X = [95, 260, 425], YT = 96, YC = 258, Y0 = 422, PASV = 166;
       const files = Math.max(1, Math.ceil(n / 3));
       const alt = Y0 + (files - 1) * PASV + R + 40;
       const nodes = {
@@ -188,7 +190,7 @@ class WatiuFluxCard extends HTMLElement {
         sol_bat: `M${X[1] + R} ${YT} L${X[2] - R} ${YT}`,
         xarxa_casa: `M${X[0]} ${YT + R} C${X[0]} ${YC - 40} ${X[1] - 110} ${YC} ${X[1] - RH} ${YC}`,
         bat_casa: `M${X[2]} ${YT + R} C${X[2]} ${YC - 40} ${X[1] + 110} ${YC} ${X[1] + RH} ${YC}`,
-        xarxa_bat: `M${X[0] + 15} ${YT + R - 3} C${X[0] + 80} ${YT + 95} ${X[2] - 80} ${YT + 95} ${X[2] - 15} ${YT + R - 3}`,
+        xarxa_bat: `M${X[0] + 18} ${YT + R - 4} C${X[0] + 80} ${YT + 105} ${X[2] - 80} ${YT + 105} ${X[2] - 18} ${YT + R - 4}`,
       });
       const dev = devs.map((d, i) => {
         const fila = Math.floor(i / 3), x = X[i % 3], y = Y0 + fila * PASV;
@@ -198,12 +200,12 @@ class WatiuFluxCard extends HTMLElement {
         } else {
           // passa pel buit entre columnes per no travessar la fila de dalt
           const gx = x > X[1] ? (X[1] + X[2]) / 2 : (X[0] + X[1]) / 2;
-          const yb = Y0 + (fila - 1) * PASV + R + 20;
+          const yb = Y0 + (fila - 1) * PASV + R + 18;
           camins[`dev${i}`] = `M${X[1]} ${sy} C${X[1]} ${sy + 30} ${gx} ${sy + 20} ${gx} ${sy + 60} L${gx} ${yb} C${gx} ${yb + 25} ${x} ${top - 25} ${x} ${top}`;
         }
         return { ...d, x, y, dalt: false };
       });
-      return { amp: 520, alt, nodes, dev, camins };
+      return { amp: 520, alt, nodes, dev, camins, r: R, rh: RH };
     }
 
     const cols = Math.max(1, Math.ceil(n / 2));
@@ -229,12 +231,12 @@ class WatiuFluxCard extends HTMLElement {
       camins[`dev${i}`] = x === X_CASA ? `M${X_CASA} ${sy.toFixed(1)} L${X_CASA} ${ey}` : corba(sx, sy, x, ey);
       return { ...d, x, y, dalt };
     });
-    return { amp, alt: 460, nodes, dev, camins };
+    return { amp, alt: 460, nodes, dev, camins, r: R, rh: RH };
   }
 
   _build() {
     const ent = this._config.entities;
-    const { amp, alt, nodes: pos, dev, camins } = this._geometria();
+    const { amp, alt, nodes: pos, dev, camins, r: R, rh: RH } = this._geometria();
     this._geo = { amp, alt, dev };
     const pc = (x) => `${(x / amp) * 100}%`;
     const pcy = (y) => `${(y / alt) * 100}%`;
@@ -268,18 +270,19 @@ class WatiuFluxCard extends HTMLElement {
       <style>
         ha-card { display: block; padding: 12px 16px 16px; }
         .cap { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin: 0 0 8px; }
-        .titol { font-size: 1.1em; font-weight: 500; }
+        .titol { font-size: 1.1em; font-weight: 500; color: var(--primary-text-color); }
         .mode { font-size: .85em; color: var(--secondary-text-color); cursor: pointer; border: 1px solid var(--divider-color, #444); border-radius: 999px; padding: 2px 10px; white-space: nowrap; }
         .tela { position: relative; width: 100%; aspect-ratio: ${amp} / ${alt}; container-type: inline-size; cursor: pointer; }
         .tela > svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
         path { transition: opacity .4s, stroke-width .6s; }
         .node { position: absolute; box-sizing: border-box; border: 3px solid; border-radius: 50%;
           display: flex; flex-direction: column; align-items: center; justify-content: center;
-          background: var(--card-background-color, #1c1c1c); line-height: 1.1; transition: box-shadow .4s, opacity .4s; }
+          background: var(--card-background-color, #1c1c1c); line-height: 1.08; transition: box-shadow .4s, opacity .4s; }
         .node[data-e]:not([data-e=""]) { cursor: pointer; }
-        .node ha-icon { --mdc-icon-size: max(14px, ${cq(20)}); }
-        .valor { font-size: max(10px, ${cq(14)}); font-weight: 600; color: var(--primary-text-color); white-space: nowrap; }
-        .extra, .sub { font-size: max(8px, ${cq(10)}); color: var(--secondary-text-color); white-space: nowrap; }
+        .node ha-icon { --mdc-icon-size: max(12px, ${cq(R * 0.46)}); }
+        .node.ple ha-icon { --mdc-icon-size: max(10px, ${cq(R * 0.32)}); }
+        .valor { font-size: max(8px, ${cq(R * 0.33)}); font-weight: 600; color: var(--primary-text-color); white-space: nowrap; }
+        .extra, .sub { font-size: max(6px, ${cq(R * 0.22)}); color: var(--secondary-text-color); white-space: nowrap; }
         .extra:empty, .sub:empty { display: none; }
         .etiq { position: absolute; text-align: center; font-size: max(10px, ${cq(13)}); color: var(--secondary-text-color); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
         .node.inactiu, .node.inactiu + .etiq { opacity: .45; }
@@ -485,6 +488,7 @@ class WatiuFluxCard extends HTMLElement {
     el.querySelector('.extra').textContent = extra || '';
     el.querySelector('.sub').textContent = sub || '';
     el.classList.toggle('inactiu', !!inactiu);
+    el.classList.toggle('ple', !!(extra && sub)); // quatre línies: icona més petita perquè hi càpiga tot
   }
 
   // Gruix de línia: d'1,5 a 7 segons l'arrel de la potència (fins a width_watts)
