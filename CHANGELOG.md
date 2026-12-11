@@ -1,6 +1,10 @@
 # Changelog
 
-## 0.4.1 — unreleased
+## 0.5.0 — 2026-12-11
+- Translations: Catalan, Spanish and English. The card follows Home Assistant's language; `language` forces one.
+- Number format options: `kw_threshold`, `kw_decimals`, `w_decimals`, `kwh_decimals`.
+- `currency` option for the live cost.
+- The "Rest" node is now called "Other" in English and "Resto" in Spanish (set `rest.name` to keep your own).
 - `paused` property to stop and resume the dots (for a pause button outside Home Assistant).
 
 ## 0.4.0 — 2026-12-11

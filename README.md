@@ -22,6 +22,7 @@ Each line carries one dot that moves faster the more power flows through it, and
 - **Surplus hint.** Devices marked `surplus: true` glow when they are off and the solar surplus is enough to run them (`surplus_min`): the water heater, the car, the pool pump.
 - **Several inverters** shown separately inside the solar node.
 - **Today view.** Tap the card to switch from live power to today's kWh for every node, read from Home Assistant's long-term statistics.
+- **Speaks your language.** Catalan, Spanish and English, following Home Assistant's language. Adding another one is a single block of text.
 - **No dependencies.** One JavaScript file, no build step.
 
 <p align="center">
@@ -67,7 +68,13 @@ A complete example is in [`examples/vertical.yaml`](examples/vertical.yaml).
 | `surplus_watts` | `300` | Default surplus needed to highlight a `surplus` device. |
 | `surplus_battery_soc` | `80` | From this battery charge (%), solar going into the battery also counts as surplus. |
 | `hide_inactive_devices` | `false` | Hide devices at 0 W. |
-| `rest` | `{ name: Rest }` | Unmeasured-consumption node. `false` to hide it. Needs `entities.home`. |
+| `rest` | `{ name: Other }` | Unmeasured-consumption node. `false` to hide it. Needs `entities.home`. |
+| `language` | Home Assistant's | `ca`, `es` or `en`. Any other language falls back to English. |
+| `kw_threshold` | `1000` | From this power (W) values are shown in kW. `0` = always kW. |
+| `kw_decimals` | `1` | Decimals for kW. |
+| `w_decimals` | `0` | Decimals for W. |
+| `kwh_decimals` | auto | Decimals for kWh in the today view (default: 1 below 10 kWh, 0 above). |
+| `currency` | `€` | Currency symbol for the live cost. |
 
 **`entities.grid`**: `entity` (positive = import), `invert`, `price` (€/kWh), `price_export`, `period` (`{ entity, attribute }`, values `P1`/`P2`/`P3`), `energy_in`, `energy_out`.
 
@@ -86,6 +93,10 @@ All nodes accept `name` and `icon`. Tapping a node opens its entity; tapping any
 - The cost uses the price sensor as it is, usually without taxes.
 - The "% own" figure in the today view is an approximation: daily totals cannot tell what happened at the same moment.
 - The animation does not follow the system's *reduce motion* setting yet.
+
+## Translations
+
+Texts live in the `TEXTOS` object at the top of `dist/watiu-flux-card.js`. To add a language, copy the `en` block, change the key to the language code (`de`, `fr`, `it`…) and translate the strings. Pull requests welcome.
 
 ## Credits
 
@@ -108,5 +119,6 @@ Una targeta de flux d'energia per a Home Assistant amb **tants aparells com vulg
 - Els aparells marcats `surplus: true` s'il·luminen quan sobra sol i estan aturats.
 - Cada inversor per separat.
 - Toca la targeta per veure els kWh d'avui.
+- En català, castellà i anglès, segons l'idioma de Home Assistant (opció `language` per forçar-ne un).
 
 La instal·lació i les opcions són les de dalt. L'explicació de com està feta és a [watiu.cat](https://watiu.cat/diari/2026-12-targeta-flux-propia/).
