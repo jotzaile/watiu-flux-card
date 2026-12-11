@@ -22,6 +22,7 @@ Each line carries one dot that moves faster the more power flows through it, and
 - **Surplus hint.** Devices marked `surplus: true` glow when they are off and the solar surplus is enough to run them (`surplus_min`): the water heater, the car, the pool pump.
 - **Several inverters** shown separately inside the solar node.
 - **Today view.** Tap the card to switch from live power to today's kWh for every node, read from Home Assistant's long-term statistics.
+- **Visual editor.** Add the card from the card picker and it fills itself from your Energy dashboard: grid, solar, battery, prices and every device with a power sensor. Then tweak it with forms, no YAML needed.
 - **Speaks your language.** Catalan, Spanish and English, following Home Assistant's language. Adding another one is a single block of text.
 - **No dependencies.** One JavaScript file, no build step.
 
@@ -120,5 +121,6 @@ Una targeta de flux d'energia per a Home Assistant amb **tants aparells com vulg
 - Cada inversor per separat.
 - Toca la targeta per veure els kWh d'avui.
 - En català, castellà i anglès, segons l'idioma de Home Assistant (opció `language` per forçar-ne un).
+- Editor visual: en afegir-la, s'omple sola amb el tauler d'energia (xarxa, plaques, bateria, preus i aparells) i després es retoca amb formularis, sense YAML.
 
 La instal·lació i les opcions són les de dalt. L'explicació de com està feta és a [watiu.cat](https://watiu.cat/diari/2026-12-targeta-flux-propia/).

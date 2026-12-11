@@ -41,7 +41,7 @@
  * kwh_decimals: 1            # decimals en kWh (per defecte, 1 per sota de 10 kWh i 0 per sobre)
  * currency: €                # símbol de la moneda del cost
  */
-const VERSIO = '0.5.1';
+const VERSIO = '0.6.0';
 
 const COLORS = { solar: '#FF9800', grid: '#A280DB', battery: '#F06292', home: '#FF9800', rest: '#7F8C8D' };
 const ICONS = { solar: 'mdi:solar-power-variant', grid: 'mdi:transmission-tower', battery: 'mdi:home-battery', home: 'mdi:home', rest: 'mdi:help-circle-outline' };
@@ -100,7 +100,7 @@ class WatiuFluxCard extends HTMLElement {
       const l = idioma(config && config.language, this._hass && this._hass.locale && this._hass.locale.language, navigator.language);
       throw new Error(TEXTOS[l].need);
     }
-    const devices = [...(config.devices || [])];
+    const devices = (config.devices || []).filter((d) => d && d.entity); // l'editor pot tenir aparells a mig omplir
     const restCfg = config.rest === false ? null : { icon: ICONS.rest, color: COLORS.rest, ...(config.rest || {}) };
     if (restCfg && config.entities.home && config.entities.home.entity) devices.push({ ...restCfg, _rest: true });
     this._config = {
@@ -137,6 +137,18 @@ class WatiuFluxCard extends HTMLElement {
   set paused(v) { this._pausa = !!v; }
   get paused() { return !!this._pausa; }
 
+  static getConfigElement() { return document.createElement('watiu-flux-card-editor'); }
+
+  // Configuració inicial quan s'afegeix la targeta des del selector de targetes
+  static async getStubConfig(hass) {
+    try {
+      const des = await configDesDEnergia(hass);
+      if (des) return { layout: 'vertical', ...des };
+    } catch (e) { /* sense tauler d'energia: continuem */ }
+    const pot = Object.keys(hass.states).find((id) => id.startsWith('sensor.') && hass.states[id].attributes.device_class === 'power');
+    return { layout: 'vertical', entities: { grid: { entity: pot || 'sensor.grid_power' } } };
+  }
+
   getCardSize() { return 8; }
   getGridOptions() { return { columns: 12, min_columns: 6, rows: 'auto' }; }
 
@@ -165,6 +177,12 @@ class WatiuFluxCard extends HTMLElement {
     const u = (this._hass.states[id].attributes.unit_of_measurement || '').toLowerCase();
     const w = u === 'kw' ? v * 1000 : v;
     return invert ? -w : w;
+  }
+
+  // Potència solar: el sensor total o, si no n'hi ha, la suma dels camps (parts)
+  _solar(sol) {
+    if (sol.entity) return this._w(sol.entity, sol.invert);
+    return (sol.parts || []).reduce((t, p) => t + Math.max(0, this._w(p.entity, p.invert)), 0);
   }
 
   // Posicions dels nodes i camins (origen -> destí) segons el disseny
@@ -355,7 +373,7 @@ class WatiuFluxCard extends HTMLElement {
     if (!this._built) this._build();
     if (this._mode === 'avui') { this._renderAvui(); return; }
     const ent = this._config.entities;
-    const s = Math.max(0, ent.solar ? this._w(ent.solar.entity, ent.solar.invert) : 0);
+    const s = Math.max(0, ent.solar ? this._solar(ent.solar) : 0);
     const g = ent.grid ? this._w(ent.grid.entity, ent.grid.invert) : 0;
     const b = ent.battery ? this._w(ent.battery.entity, ent.battery.invert) : 0;
 
@@ -534,8 +552,438 @@ class WatiuFluxCard extends HTMLElement {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Importar del tauler d'energia de Home Assistant
+// ---------------------------------------------------------------------------
+
+// Llegeix les preferències d'energia i en fa una configuració de la targeta.
+// Accepta el format actual (stat_rate, power_config) i l'antic (flow_from / flow_to).
+async function configDesDEnergia(hass) {
+  const prefs = await hass.callWS({ type: 'energy/get_prefs' });
+  const fonts = prefs.energy_sources || [];
+  const pot = (f) => {
+    if (f.stat_rate) return { entity: f.stat_rate };
+    const pc = f.power_config || {};
+    if (pc.stat_rate) return { entity: pc.stat_rate };
+    if (pc.stat_rate_inverted) return { entity: pc.stat_rate_inverted, invert: true };
+    return null;
+  };
+  const entities = {};
+
+  const xarxa = fonts.find((f) => f.type === 'grid');
+  if (xarxa) {
+    const g = { ...(pot(xarxa) || {}) };
+    const de = xarxa.stat_energy_from || (xarxa.flow_from || []).map((x) => x.stat_energy_from);
+    const cap = xarxa.stat_energy_to || (xarxa.flow_to || []).map((x) => x.stat_energy_to);
+    if (de && de.length) g.energy_in = de;
+    if (cap && cap.length) g.energy_out = cap;
+    const preu = xarxa.entity_energy_price || ((xarxa.flow_from || [])[0] || {}).entity_energy_price;
+    const preuV = xarxa.entity_energy_price_export || ((xarxa.flow_to || [])[0] || {}).entity_energy_price;
+    if (preu) g.price = preu;
+    if (preuV) g.price_export = preuV;
+    if (g.entity) entities.grid = g;
+  }
+
+  const sols = fonts.filter((f) => f.type === 'solar');
+  if (sols.length) {
+    const sol = {};
+    const amb = sols.map(pot).filter(Boolean);
+    if (amb.length === 1) Object.assign(sol, amb[0]);
+    else if (amb.length > 1) sol.parts = amb;
+    const en = sols.map((f) => f.stat_energy_from).filter(Boolean);
+    if (en.length) sol.energy = en.length === 1 ? en[0] : en;
+    if (sol.entity || sol.parts) entities.solar = sol;
+  }
+
+  const bat = fonts.find((f) => f.type === 'battery');
+  if (bat && pot(bat)) {
+    const b = { ...pot(bat) };
+    if (bat.stat_soc) b.soc = bat.stat_soc;
+    if (bat.capacity) b.capacity = bat.capacity;
+    if (bat.stat_energy_to) b.energy_in = bat.stat_energy_to;
+    if (bat.stat_energy_from) b.energy_out = bat.stat_energy_from;
+    entities.battery = b;
+  }
+
+  if (!entities.grid && !entities.solar) return null;
+  const devices = (prefs.device_consumption || [])
+    .filter((d) => d.stat_rate)
+    .map((d) => {
+      const o = { entity: d.stat_rate };
+      if (d.stat_consumption) o.energy = d.stat_consumption;
+      if (d.name) o.name = d.name;
+      return o;
+    });
+  return { entities, devices };
+}
+
+// ---------------------------------------------------------------------------
+// Editor visual
+// ---------------------------------------------------------------------------
+
+const ETIQUETES = {
+  ca: {
+    general: 'General', grid: 'Xarxa', solar: 'Plaques solars', battery: 'Bateria', home: 'Casa', devices: 'Aparells', rest: 'Resta (consum no mesurat)', advanced: 'Avançat',
+    importa: 'Omple des del tauler d’energia', importa_ajuda: 'Agafa la xarxa, les plaques, la bateria i els aparells del tauler d’energia de Home Assistant. Substitueix les fonts i els aparells que hi hagi.',
+    importat: 'Fet: {n} aparells importats.', sense_energia: 'El tauler d’energia no té cap font de xarxa o plaques amb potència.', error: 'No s’ha pogut llegir el tauler d’energia.',
+    afegeix: 'Afegeix un aparell', amunt: 'Puja', avall: 'Baixa', treu: 'Treu', aparell: 'Aparell',
+    title: 'Títol', layout: 'Disposició', vertical: 'Vertical (mòbil)', horizontal: 'Horitzontal (pantalla ampla)', language: 'Idioma', auto: 'El de Home Assistant',
+    hide_inactive_devices: 'Amaga els aparells a 0 W',
+    entity: 'Sensor de potència (W o kW)', invert: 'Inverteix el signe', energy: 'Sensor d’energia (kWh) per a la vista «avui»',
+    grid_entity: 'Potència de la xarxa (positiu = compres)', price: 'Preu de compra (€/kWh)', price_export: 'Preu de venda (€/kWh)',
+    period_entity: 'Sensor del tram de tarifa (P1/P2/P3)', period_attribute: 'Atribut del tram (si no és l’estat)', energy_in: 'Energia comprada (kWh)', energy_out: 'Energia venuda (kWh)',
+    solar_entity: 'Potència total de les plaques', parts: 'Camps de plaques (opcional)', solar_energy: 'Energia produïda (kWh)',
+    battery_entity: 'Potència de la bateria (positiu = descarrega)', soc: 'Percentatge de càrrega', capacity: 'Capacitat (kWh)', bat_in: 'Energia carregada (kWh)', bat_out: 'Energia descarregada (kWh)',
+    home_entity: 'Consum total de la casa (opcional; cal per a «Resta»)',
+    rest_show: 'Mostra «Resta»', name: 'Nom', icon: 'Icona', color: 'Color (#RRGGBB)', surplus: 'S’il·lumina quan sobra sol', surplus_min: 'Excedent mínim per il·luminar-se (W)',
+    max_watts: 'Potència amb boletes a la velocitat màxima (W)', width_watts: 'Potència amb la línia més gruixuda (W)', surplus_watts: 'Excedent mínim per defecte per il·luminar (W)', surplus_battery_soc: 'Compta la càrrega de la bateria com a excedent a partir de (%)',
+    kw_threshold: 'Mostra kW a partir de (W)', kw_decimals: 'Decimals en kW', w_decimals: 'Decimals en W', kwh_decimals: 'Decimals en kWh', currency: 'Moneda',
+  },
+  es: {
+    general: 'General', grid: 'Red', solar: 'Placas solares', battery: 'Batería', home: 'Casa', devices: 'Aparatos', rest: 'Resto (consumo no medido)', advanced: 'Avanzado',
+    importa: 'Rellenar desde el panel de energía', importa_ajuda: 'Toma la red, las placas, la batería y los aparatos del panel de energía de Home Assistant. Sustituye las fuentes y aparatos que haya.',
+    importat: 'Hecho: {n} aparatos importados.', sense_energia: 'El panel de energía no tiene ninguna fuente de red o placas con potencia.', error: 'No se ha podido leer el panel de energía.',
+    afegeix: 'Añadir un aparato', amunt: 'Subir', avall: 'Bajar', treu: 'Quitar', aparell: 'Aparato',
+    title: 'Título', layout: 'Disposición', vertical: 'Vertical (móvil)', horizontal: 'Horizontal (pantalla ancha)', language: 'Idioma', auto: 'El de Home Assistant',
+    hide_inactive_devices: 'Ocultar los aparatos a 0 W',
+    entity: 'Sensor de potencia (W o kW)', invert: 'Invertir el signo', energy: 'Sensor de energía (kWh) para la vista «hoy»',
+    grid_entity: 'Potencia de la red (positivo = compras)', price: 'Precio de compra (€/kWh)', price_export: 'Precio de venta (€/kWh)',
+    period_entity: 'Sensor del tramo de tarifa (P1/P2/P3)', period_attribute: 'Atributo del tramo (si no es el estado)', energy_in: 'Energía comprada (kWh)', energy_out: 'Energía vendida (kWh)',
+    solar_entity: 'Potencia total de las placas', parts: 'Campos de placas (opcional)', solar_energy: 'Energía producida (kWh)',
+    battery_entity: 'Potencia de la batería (positivo = descarga)', soc: 'Porcentaje de carga', capacity: 'Capacidad (kWh)', bat_in: 'Energía cargada (kWh)', bat_out: 'Energía descargada (kWh)',
+    home_entity: 'Consumo total de la casa (opcional; necesario para «Resto»)',
+    rest_show: 'Mostrar «Resto»', name: 'Nombre', icon: 'Icono', color: 'Color (#RRGGBB)', surplus: 'Se ilumina cuando sobra sol', surplus_min: 'Excedente mínimo para iluminarse (W)',
+    max_watts: 'Potencia con bolitas a velocidad máxima (W)', width_watts: 'Potencia con la línea más gruesa (W)', surplus_watts: 'Excedente mínimo por defecto para iluminar (W)', surplus_battery_soc: 'Contar la carga de la batería como excedente a partir de (%)',
+    kw_threshold: 'Mostrar kW a partir de (W)', kw_decimals: 'Decimales en kW', w_decimals: 'Decimales en W', kwh_decimals: 'Decimales en kWh', currency: 'Moneda',
+  },
+  en: {
+    general: 'General', grid: 'Grid', solar: 'Solar panels', battery: 'Battery', home: 'Home', devices: 'Devices', rest: 'Other (unmeasured consumption)', advanced: 'Advanced',
+    importa: 'Fill from the Energy dashboard', importa_ajuda: 'Takes grid, solar, battery and devices from the Home Assistant Energy dashboard. Replaces the current sources and devices.',
+    importat: 'Done: {n} devices imported.', sense_energia: 'The Energy dashboard has no grid or solar source with a power sensor.', error: 'Could not read the Energy dashboard.',
+    afegeix: 'Add a device', amunt: 'Up', avall: 'Down', treu: 'Remove', aparell: 'Device',
+    title: 'Title', layout: 'Layout', vertical: 'Vertical (phone)', horizontal: 'Horizontal (wide screen)', language: 'Language', auto: 'Home Assistant’s',
+    hide_inactive_devices: 'Hide devices at 0 W',
+    entity: 'Power sensor (W or kW)', invert: 'Invert sign', energy: 'Energy sensor (kWh) for the today view',
+    grid_entity: 'Grid power (positive = importing)', price: 'Import price (per kWh)', price_export: 'Export price (per kWh)',
+    period_entity: 'Tariff period sensor (P1/P2/P3)', period_attribute: 'Period attribute (if not the state)', energy_in: 'Energy imported (kWh)', energy_out: 'Energy exported (kWh)',
+    solar_entity: 'Total solar power', parts: 'Solar strings (optional)', solar_energy: 'Energy produced (kWh)',
+    battery_entity: 'Battery power (positive = discharging)', soc: 'State of charge', capacity: 'Capacity (kWh)', bat_in: 'Energy charged (kWh)', bat_out: 'Energy discharged (kWh)',
+    home_entity: 'Total home consumption (optional; needed for “Other”)',
+    rest_show: 'Show “Other”', name: 'Name', icon: 'Icon', color: 'Colour (#RRGGBB)', surplus: 'Glows when there is spare solar', surplus_min: 'Minimum spare power to glow (W)',
+    max_watts: 'Power at full dot speed (W)', width_watts: 'Power at thickest line (W)', surplus_watts: 'Default minimum spare power to glow (W)', surplus_battery_soc: 'Count battery charging as spare from (%)',
+    kw_threshold: 'Show kW from (W)', kw_decimals: 'kW decimals', w_decimals: 'W decimals', kwh_decimals: 'kWh decimals', currency: 'Currency',
+  },
+};
+
+const SENSOR = { entity: { domain: 'sensor' } };
+const SENSORS = { entity: { domain: 'sensor', multiple: true } };
+const NUM = (min, max, step = 1) => ({ number: { min, max, step, mode: 'box' } });
+const BOOL = { boolean: {} };
+const TEXT = { text: {} };
+const net = (o) => {
+  // Treu les claus buides perquè el YAML quedi net
+  const r = {};
+  for (const [k, v] of Object.entries(o || {})) {
+    if (v === undefined || v === null || v === '' || v === false || (Array.isArray(v) && !v.length)) continue;
+    r[k] = v;
+  }
+  return r;
+};
+
+class WatiuFluxCardEditor extends HTMLElement {
+  setConfig(config) {
+    this._config = JSON.parse(JSON.stringify(config || {}));
+    this._pinta();
+  }
+
+  set hass(hass) {
+    this._hass = hass;
+    for (const f of this.querySelectorAll('ha-form')) f.hass = hass;
+    if (!this._fet) this._pinta();
+  }
+
+  connectedCallback() { this._carrega(); }
+
+  // ha-form i els selectors no sempre estan carregats: es carreguen obrint l'editor d'una targeta del sistema
+  async _carrega() {
+    if (!customElements.get('ha-form') && window.loadCardHelpers) {
+      try {
+        const h = await window.loadCardHelpers();
+        const c = await h.createCardElement({ type: 'entities', entities: [] });
+        if (c && c.constructor.getConfigElement) await c.constructor.getConfigElement();
+      } catch (e) { /* continuem igualment */ }
+    }
+    await customElements.whenDefined('ha-form');
+    this._llest = true;
+    this._pinta();
+  }
+
+  _l(k, v) {
+    const lang = idioma(this._config && this._config.language, this._hass && this._hass.locale && this._hass.locale.language, this._hass && this._hass.language);
+    const s = (ETIQUETES[lang] || ETIQUETES.en)[k] || ETIQUETES.en[k] || k;
+    return v ? omple(s, v) : s;
+  }
+
+  _envia() {
+    this.dispatchEvent(new CustomEvent('config-changed', { detail: { config: this._config }, bubbles: true, composed: true }));
+  }
+
+  // Dades planes per a cada formulari, i com tornar-les a la configuració
+  _seccions() {
+    const c = this._config, e = c.entities || {};
+    const g = e.grid || {}, s = e.solar || {}, b = e.battery || {}, h = e.home || {};
+    const per = g.period || {};
+    const llista = (v) => (v == null ? [] : Array.isArray(v) ? v : [v]);
+    const una = (v) => (Array.isArray(v) ? v[0] : v);
+    return [
+      {
+        clau: 'general', obert: true,
+        dades: { title: c.title, layout: c.layout || 'horizontal', language: c.language || 'auto', hide_inactive_devices: !!c.hide_inactive_devices },
+        esquema: [
+          { name: 'title', selector: TEXT },
+          { name: 'layout', selector: { select: { mode: 'dropdown', options: [{ value: 'vertical', label: this._l('vertical') }, { value: 'horizontal', label: this._l('horizontal') }] } } },
+          { name: 'language', selector: { select: { mode: 'dropdown', options: [{ value: 'auto', label: this._l('auto') }, { value: 'ca', label: 'Català' }, { value: 'es', label: 'Español' }, { value: 'en', label: 'English' }] } } },
+          { name: 'hide_inactive_devices', selector: BOOL },
+        ],
+        desa: (d) => {
+          Object.assign(c, net({ title: d.title, layout: d.layout, hide_inactive_devices: d.hide_inactive_devices }));
+          if (!d.title) delete c.title;
+          if (!d.hide_inactive_devices) delete c.hide_inactive_devices;
+          if (d.language && d.language !== 'auto') c.language = d.language; else delete c.language;
+        },
+      },
+      {
+        clau: 'grid',
+        dades: { grid_entity: g.entity, invert: !!g.invert, price: g.price, price_export: g.price_export, period_entity: per.entity || (typeof g.period === 'string' ? g.period : undefined), period_attribute: per.attribute, energy_in: una(g.energy_in), energy_out: una(g.energy_out) },
+        esquema: [
+          { name: 'grid_entity', selector: SENSOR }, { name: 'invert', selector: BOOL },
+          { name: 'price', selector: SENSOR }, { name: 'price_export', selector: SENSOR },
+          { name: 'period_entity', selector: SENSOR }, { name: 'period_attribute', selector: TEXT },
+          { name: 'energy_in', selector: SENSOR }, { name: 'energy_out', selector: SENSOR },
+        ],
+        desa: (d) => {
+          const o = { ...g, entity: d.grid_entity, invert: d.invert, price: d.price, price_export: d.price_export, energy_in: d.energy_in, energy_out: d.energy_out };
+          o.period = d.period_entity ? net({ entity: d.period_entity, attribute: d.period_attribute }) : undefined;
+          // Si la configuració tenia llistes d'energia, es conserven mentre no es toqui el primer valor
+          if (Array.isArray(g.energy_in) && g.energy_in[0] === d.energy_in) o.energy_in = g.energy_in;
+          if (Array.isArray(g.energy_out) && g.energy_out[0] === d.energy_out) o.energy_out = g.energy_out;
+          this._posaEnt('grid', net(o));
+        },
+      },
+      {
+        clau: 'solar',
+        dades: { solar_entity: s.entity, invert: !!s.invert, parts: (s.parts || []).map((p) => p.entity), solar_energy: llista(s.energy) },
+        esquema: [
+          { name: 'solar_entity', selector: SENSOR }, { name: 'invert', selector: BOOL },
+          { name: 'parts', selector: SENSORS }, { name: 'solar_energy', selector: SENSORS },
+        ],
+        desa: (d) => {
+          const parts = (d.parts || []).map((id) => {
+            const ant = (s.parts || []).find((p) => p.entity === id);
+            return ant || { entity: id };
+          });
+          const en = d.solar_energy || [];
+          this._posaEnt('solar', net({ ...s, entity: d.solar_entity, invert: d.invert, parts, energy: en.length === 1 ? en[0] : en }));
+        },
+      },
+      {
+        clau: 'battery',
+        dades: { battery_entity: b.entity, invert: !!b.invert, soc: b.soc, capacity: b.capacity, bat_in: una(b.energy_in), bat_out: una(b.energy_out) },
+        esquema: [
+          { name: 'battery_entity', selector: SENSOR }, { name: 'invert', selector: BOOL },
+          { name: 'soc', selector: SENSOR }, { name: 'capacity', selector: NUM(0, 200, 0.1) },
+          { name: 'bat_in', selector: SENSOR }, { name: 'bat_out', selector: SENSOR },
+        ],
+        desa: (d) => this._posaEnt('battery', net({ ...b, entity: d.battery_entity, invert: d.invert, soc: d.soc, capacity: d.capacity, energy_in: d.bat_in, energy_out: d.bat_out })),
+      },
+      {
+        clau: 'home',
+        dades: { home_entity: h.entity },
+        esquema: [{ name: 'home_entity', selector: SENSOR }],
+        desa: (d) => this._posaEnt('home', net({ ...h, entity: d.home_entity })),
+      },
+      {
+        clau: 'rest',
+        dades: { rest_show: c.rest !== false, name: (c.rest && c.rest.name) || '', icon: c.rest && c.rest.icon, color: c.rest && c.rest.color },
+        esquema: [{ name: 'rest_show', selector: BOOL }, { name: 'name', selector: TEXT }, { name: 'icon', selector: { icon: {} } }, { name: 'color', selector: TEXT }],
+        desa: (d) => {
+          if (!d.rest_show) c.rest = false;
+          else {
+            const r = net({ name: d.name, icon: d.icon, color: d.color });
+            if (Object.keys(r).length) c.rest = r; else delete c.rest;
+          }
+        },
+      },
+      {
+        clau: 'advanced',
+        dades: {
+          max_watts: c.max_watts, width_watts: c.width_watts, surplus_watts: c.surplus_watts, surplus_battery_soc: c.surplus_battery_soc,
+          kw_threshold: c.kw_threshold, kw_decimals: c.kw_decimals, w_decimals: c.w_decimals, kwh_decimals: c.kwh_decimals, currency: c.currency,
+        },
+        esquema: [
+          { name: 'max_watts', selector: NUM(100, 20000, 100) }, { name: 'width_watts', selector: NUM(100, 30000, 100) },
+          { name: 'surplus_watts', selector: NUM(0, 10000, 50) }, { name: 'surplus_battery_soc', selector: NUM(0, 100, 5) },
+          { name: 'kw_threshold', selector: NUM(0, 100000, 100) }, { name: 'kw_decimals', selector: NUM(0, 3) },
+          { name: 'w_decimals', selector: NUM(0, 2) }, { name: 'kwh_decimals', selector: NUM(0, 3) }, { name: 'currency', selector: TEXT },
+        ],
+        desa: (d) => {
+          for (const k of ['max_watts', 'width_watts', 'surplus_watts', 'surplus_battery_soc', 'kw_threshold', 'kw_decimals', 'w_decimals', 'kwh_decimals', 'currency']) {
+            if (d[k] === undefined || d[k] === null || d[k] === '') delete c[k]; else c[k] = d[k];
+          }
+        },
+      },
+    ];
+  }
+
+  _posaEnt(k, v) {
+    const e = { ...(this._config.entities || {}) };
+    if (Object.keys(v).length) e[k] = v; else delete e[k];
+    this._config.entities = e;
+  }
+
+  _form(dades, esquema, enCanvi) {
+    const f = document.createElement('ha-form');
+    f.hass = this._hass;
+    f.data = dades;
+    f.schema = esquema;
+    f.computeLabel = (x) => this._l(x.name);
+    f.addEventListener('value-changed', (ev) => { ev.stopPropagation(); enCanvi(ev.detail.value); this._envia(); });
+    return f;
+  }
+
+  _panell(titol, obert) {
+    const p = document.createElement('ha-expansion-panel');
+    p.setAttribute('outlined', '');
+    p.header = titol;
+    if (obert) p.expanded = true;
+    return p;
+  }
+
+  _pinta() {
+    if (!this._llest || !this._hass || !this._config) return;
+    // Si ja està dibuixat, només s'actualitzen les dades (així no es perd el focus mentre s'escriu)
+    if (this._fet && this._forms) {
+      const sec = this._seccions();
+      sec.forEach((s, i) => { this._forms[i].data = s.dades; this._forms[i]._desa = s.desa; });
+      if ((this._config.devices || []).length === this._nDev) {
+        (this._config.devices || []).forEach((d, i) => { if (this._devForms[i]) this._devForms[i].data = this._dadesDev(d); });
+        return;
+      }
+    }
+    this._fet = true;
+    this.innerHTML = `
+      <style>
+        .w-ed { display: flex; flex-direction: column; gap: 12px; }
+        .w-ed ha-expansion-panel { --expansion-panel-content-padding: 0 12px 12px; }
+        .w-imp { border: 1px solid var(--divider-color); border-radius: 12px; padding: 12px; }
+        .w-imp p { margin: 6px 0 0; font-size: 0.9em; color: var(--secondary-text-color); }
+        .w-imp .w-msg { color: var(--primary-color); }
+        .w-btn { font: inherit; font-size: 0.9em; padding: 6px 12px; border-radius: 8px; border: 1px solid var(--divider-color); background: var(--secondary-background-color, transparent); color: var(--primary-text-color); cursor: pointer; }
+        .w-btn.prim { background: var(--primary-color); border-color: var(--primary-color); color: var(--text-primary-color, #fff); }
+        .w-btn:disabled { opacity: .4; cursor: default; }
+        .w-dev { display: flex; flex-direction: column; gap: 8px; }
+        .w-fila { display: flex; gap: 6px; justify-content: flex-end; margin-top: 4px; }
+      </style>
+      <div class="w-ed">
+        <div class="w-imp">
+          <button class="w-btn prim" type="button">${this._l('importa')}</button>
+          <p>${this._l('importa_ajuda')}</p>
+          <p class="w-msg"></p>
+        </div>
+      </div>`;
+    const arrel = this.querySelector('.w-ed');
+    const msg = this.querySelector('.w-msg');
+    this.querySelector('.w-imp button').addEventListener('click', async () => {
+      msg.textContent = '…';
+      try {
+        const des = await configDesDEnergia(this._hass);
+        if (!des) { msg.textContent = this._l('sense_energia'); return; }
+        this._config = { ...this._config, entities: { ...des.entities, ...(this._config.entities && this._config.entities.home ? { home: this._config.entities.home } : {}) }, devices: des.devices };
+        this._fet = false;
+        this._envia();
+        this._pinta();
+        this.querySelector('.w-msg').textContent = this._l('importat', { n: des.devices.length });
+      } catch (e) {
+        msg.textContent = this._l('error');
+      }
+    });
+
+    this._forms = [];
+    const secs = this._seccions();
+    secs.forEach((s, i) => {
+      const p = this._panell(this._l(s.clau), s.obert);
+      const f = this._form(s.dades, s.esquema, (v) => { f._desa(v); });
+      f._desa = s.desa;
+      p.appendChild(f);
+      this._forms.push(f);
+      arrel.appendChild(p);
+      // Els aparells van just després de la casa
+      if (s.clau === 'home') arrel.appendChild(this._panellAparells());
+    });
+  }
+
+  _dadesDev(d) {
+    return { entity: d.entity, name: d.name, icon: d.icon, color: d.color, energy: d.energy, invert: !!d.invert, surplus: !!d.surplus, surplus_min: d.surplus_min };
+  }
+
+  _panellAparells() {
+    const devs = this._config.devices || [];
+    this._nDev = devs.length;
+    this._devForms = [];
+    const p = this._panell(`${this._l('devices')} (${devs.length})`, !!this._obertDev);
+    const caixa = document.createElement('div');
+    caixa.className = 'w-dev';
+    const esquema = [
+      { name: 'entity', selector: SENSOR }, { name: 'name', selector: TEXT },
+      { name: 'icon', selector: { icon: {} } }, { name: 'color', selector: TEXT },
+      { name: 'energy', selector: SENSOR }, { name: 'invert', selector: BOOL },
+      { name: 'surplus', selector: BOOL }, { name: 'surplus_min', selector: NUM(0, 20000, 50) },
+    ];
+    const mou = (i, j) => {
+      const l = [...(this._config.devices || [])];
+      const [x] = l.splice(i, 1);
+      if (j !== null) l.splice(j, 0, x);
+      this._config.devices = l;
+      this._obertDev = true; this._fet = false; this._envia(); this._pinta();
+    };
+    devs.forEach((d, i) => {
+      const nom = d.name || (this._hass.states[d.entity] && this._hass.states[d.entity].attributes.friendly_name) || d.entity || `${this._l('aparell')} ${i + 1}`;
+      const sub = this._panell(nom, false);
+      const f = this._form(this._dadesDev(d), esquema, (v) => {
+        const l = [...(this._config.devices || [])];
+        const o = net({ ...l[i], ...v });
+        if (!v.surplus) delete o.surplus_min;
+        l[i] = o;
+        this._config.devices = l;
+      });
+      this._devForms.push(f);
+      sub.appendChild(f);
+      const fila = document.createElement('div');
+      fila.className = 'w-fila';
+      const btn = (text, fn, off) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'w-btn'; b.textContent = text; b.disabled = !!off; b.addEventListener('click', fn); fila.appendChild(b); };
+      btn(`↑ ${this._l('amunt')}`, () => mou(i, i - 1), i === 0);
+      btn(`↓ ${this._l('avall')}`, () => mou(i, i + 1), i === devs.length - 1);
+      btn(`✕ ${this._l('treu')}`, () => mou(i, null));
+      sub.appendChild(fila);
+      caixa.appendChild(sub);
+    });
+    const afegeix = document.createElement('button');
+    afegeix.type = 'button';
+    afegeix.className = 'w-btn';
+    afegeix.textContent = `+ ${this._l('afegeix')}`;
+    afegeix.addEventListener('click', () => {
+      this._config.devices = [...(this._config.devices || []), {}];
+      this._obertDev = true; this._fet = false; this._pinta();
+    });
+    caixa.appendChild(afegeix);
+    p.appendChild(caixa);
+    return p;
+  }
+}
+
 if (!customElements.get('watiu-flux-card')) {
   customElements.define('watiu-flux-card', WatiuFluxCard);
+  if (!customElements.get('watiu-flux-card-editor')) customElements.define('watiu-flux-card-editor', WatiuFluxCardEditor);
   window.customCards = window.customCards || [];
   window.customCards.push({ type: 'watiu-flux-card', name: 'Watiu Flux Card', description: TEXTOS[idioma(navigator.language)].desc, documentationURL: 'https://watiu.cat' });
   console.info(`%c WATIU-FLUX-CARD %c ${VERSIO} `, 'background:#1F2A24;color:#E0A526', 'background:#E0A526;color:#1F2A24');

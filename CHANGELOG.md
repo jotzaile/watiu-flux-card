@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.0 — 2026-12-11
+- **Visual editor.** Every option can be set from the dashboard editor, in Catalan, Spanish or English: general, grid, solar, battery, home, devices (add, reorder, remove), "Other" node and advanced options.
+- **Fill from the Energy dashboard.** One button takes grid, solar, battery, prices and every device with a power sensor from the Home Assistant Energy settings.
+- **Ready when added.** Adding the card from the card picker pre-fills it from the Energy dashboard.
+- Solar without a total sensor: if only `parts` are set, the card adds them up.
+- Devices without an entity are ignored instead of breaking the card.
+
 ## 0.5.1 — 2026-12-11
 - Vertical layout: bigger circles, and text that scales with the card instead of having a fixed minimum size, so values no longer spill out of the circles on phones.
 - Nodes with four lines (grid, battery) use a smaller icon so everything fits.
