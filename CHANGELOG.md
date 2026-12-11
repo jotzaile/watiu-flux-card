@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.4.1 — unreleased
+- `paused` property to stop and resume the dots (for a pause button outside Home Assistant).
+
 ## 0.4.0 — 2026-12-11
 - Per-device `surplus_min`: a device only glows when the surplus can cover its power.
 - `surplus_battery_soc` (default 80): above this charge, solar going into the battery also counts as surplus.

@@ -33,7 +33,7 @@
  * devices:
  *   - { entity: sensor.x, energy: sensor.kwh, name: Termo, icon: mdi:water-boiler, color: '#E67E22', surplus: true, surplus_min: 1500 }
  */
-const VERSIO = '0.4.0';
+const VERSIO = '0.4.1';
 
 const COLORS = { solar: '#FF9800', grid: '#A280DB', battery: '#F06292', home: '#FF9800', rest: '#7F8C8D' };
 const ICONS = { solar: 'mdi:solar-power-variant', grid: 'mdi:transmission-tower', battery: 'mdi:home-battery', home: 'mdi:home', rest: 'mdi:help-circle-outline' };
@@ -68,6 +68,10 @@ class WatiuFluxCard extends HTMLElement {
     this._hass = hass;
     this._render();
   }
+
+  // Atura o reprèn el moviment de les boletes (per exemple, per a un botó de pausa)
+  set paused(v) { this._pausa = !!v; }
+  get paused() { return !!this._pausa; }
 
   getCardSize() { return 8; }
   getGridOptions() { return { columns: 12, min_columns: 6, rows: 'auto' }; }
@@ -449,7 +453,7 @@ class WatiuFluxCard extends HTMLElement {
       this._ultim = ara;
       const max = this._config.max_watts;
       for (const c of Object.values(this._camins || {})) {
-        if (c.w < 1) continue;
+        if (c.w < 1 || this._pausa) continue;
         const dur = DUR_MAX - ((Math.min(c.w, max) - 0.01) / (max - 0.01)) * (DUR_MAX - DUR_MIN);
         c.t = (c.t + dt / dur) % 1;
         const p = c.path.getPointAtLength(c.len * (c.rev ? 1 - c.t : c.t));
