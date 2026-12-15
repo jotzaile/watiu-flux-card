@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.0 — 2026-12-15
+- **Hidden devices really disappear.** With `hide_inactive_devices`, devices that are off are taken out of the layout: no empty slot, no line, and the others move up to fill the gap.
+- **`hide_below_watts`** option (also in the visual editor): a device counts as off below this power, for plugs that read 1–2 W on standby. A hidden device only comes back when it goes clearly above the threshold, so the card doesn't flicker.
+- **The today view shows every device**, including the ones hidden in the live view.
+- Fixed: in the today view, lines of devices hidden in the live view were drawn without their circle.
+- Thanks to the first users for the suggestions!
+
 ## 0.6.0 — 2026-12-11
 - **Visual editor.** Every option can be set from the dashboard editor, in Catalan, Spanish or English: general, grid, solar, battery, home, devices (add, reorder, remove), "Other" node and advanced options.
 - **Fill from the Energy dashboard.** One button takes grid, solar, battery, prices and every device with a power sensor from the Home Assistant Energy settings.

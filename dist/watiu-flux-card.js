@@ -41,7 +41,7 @@
  * kwh_decimals: 1            # decimals en kWh (per defecte, 1 per sota de 10 kWh i 0 per sobre)
  * currency: €                # símbol de la moneda del cost
  */
-const VERSIO = '0.6.0';
+const VERSIO = '0.7.0';
 
 const COLORS = { solar: '#FF9800', grid: '#A280DB', battery: '#F06292', home: '#FF9800', rest: '#7F8C8D' };
 const ICONS = { solar: 'mdi:solar-power-variant', grid: 'mdi:transmission-tower', battery: 'mdi:home-battery', home: 'mdi:home', rest: 'mdi:help-circle-outline' };
@@ -104,13 +104,14 @@ class WatiuFluxCard extends HTMLElement {
     const restCfg = config.rest === false ? null : { icon: ICONS.rest, color: COLORS.rest, ...(config.rest || {}) };
     if (restCfg && config.entities.home && config.entities.home.entity) devices.push({ ...restCfg, _rest: true });
     this._config = {
-      max_watts: 2000, width_watts: 6000, surplus_watts: 300, surplus_battery_soc: 80, hide_inactive_devices: false,
+      max_watts: 2000, width_watts: 6000, surplus_watts: 300, surplus_battery_soc: 80, hide_inactive_devices: false, hide_below_watts: 1,
       kw_threshold: 1000, kw_decimals: 1, w_decimals: 0, currency: '€', ...config, devices,
     };
     this._mode = 'ara';
     this._kwh = null;
     this._built = false;
     this._lang = null;
+    this._vis = null;
     if (this._hass) this._render();
   }
 
@@ -187,7 +188,10 @@ class WatiuFluxCard extends HTMLElement {
 
   // Posicions dels nodes i camins (origen -> destí) segons el disseny
   _geometria() {
-    const devs = this._config.devices;
+    // Només es col·loquen els aparells visibles: els amagats no deixen forat ni línia
+    const tots = this._config.devices;
+    const vis = this._vis || tots.map((_, i) => i);
+    const devs = vis.map((i) => ({ ...tots[i], idx: i }));
     const n = devs.length;
     const camins = {};
     const corba = (sx, sy, ex, ey) => `M${sx.toFixed(1)} ${sy.toFixed(1)} C${(sx + (ex - sx) * 0.5).toFixed(1)} ${sy.toFixed(1)} ${ex} ${(sy + (ey - sy) * 0.5).toFixed(1)} ${ex} ${ey}`;
@@ -214,12 +218,12 @@ class WatiuFluxCard extends HTMLElement {
         const fila = Math.floor(i / 3), x = X[i % 3], y = Y0 + fila * PASV;
         const top = y - R, sy = YC + RH;
         if (fila === 0) {
-          camins[`dev${i}`] = x === X[1] ? `M${x} ${sy} L${x} ${top}` : corba(X[1], sy, x, top);
+          camins[`dev${d.idx}`] = x === X[1] ? `M${x} ${sy} L${x} ${top}` : corba(X[1], sy, x, top);
         } else {
           // passa pel buit entre columnes per no travessar la fila de dalt
           const gx = x > X[1] ? (X[1] + X[2]) / 2 : (X[0] + X[1]) / 2;
           const yb = Y0 + (fila - 1) * PASV + R + 18;
-          camins[`dev${i}`] = `M${X[1]} ${sy} C${X[1]} ${sy + 30} ${gx} ${sy + 20} ${gx} ${sy + 60} L${gx} ${yb} C${gx} ${yb + 25} ${x} ${top - 25} ${x} ${top}`;
+          camins[`dev${d.idx}`] = `M${X[1]} ${sy} C${X[1]} ${sy + 30} ${gx} ${sy + 20} ${gx} ${sy + 60} L${gx} ${yb} C${gx} ${yb + 25} ${x} ${top - 25} ${x} ${top}`;
         }
         return { ...d, x, y, dalt: false };
       });
@@ -246,7 +250,7 @@ class WatiuFluxCard extends HTMLElement {
       const ey = dalt ? y + R : y - R;
       const ang = Math.atan2(ey - Y_MIG, x - X_CASA);
       const sx = X_CASA + RH * Math.cos(ang), sy = Y_MIG + RH * Math.sin(ang);
-      camins[`dev${i}`] = x === X_CASA ? `M${X_CASA} ${sy.toFixed(1)} L${X_CASA} ${ey}` : corba(sx, sy, x, ey);
+      camins[`dev${d.idx}`] = x === X_CASA ? `M${X_CASA} ${sy.toFixed(1)} L${X_CASA} ${ey}` : corba(sx, sy, x, ey);
       return { ...d, x, y, dalt };
     });
     return { amp, alt: 460, nodes, dev, camins, r: R, rh: RH };
@@ -258,7 +262,9 @@ class WatiuFluxCard extends HTMLElement {
     this._geo = { amp, alt, dev };
     const pc = (x) => `${(x / amp) * 100}%`;
     const pcy = (y) => `${(y / alt) * 100}%`;
-    const colorCami = (k) => k.startsWith('dev') ? (dev[+k.slice(3)].color || '#5DADE2')
+    const perIdx = {};
+    dev.forEach((d) => { perIdx[d.idx] = d; });
+    const colorCami = (k) => k.startsWith('dev') ? (perIdx[+k.slice(3)].color || '#5DADE2')
       : k.startsWith('sol') ? COLORS.solar : k.startsWith('bat') ? COLORS.battery : COLORS.grid;
 
     const nodes = [];
@@ -275,7 +281,7 @@ class WatiuFluxCard extends HTMLElement {
     if (ent.grid) node('grid', pos.grid.x, pos.grid.y, R, COLORS.grid, ent.grid.icon || ICONS.grid, ent.grid.name || this._t('grid'), ent.grid.entity, !!pos.grid.dalt);
     if (ent.battery) node('battery', pos.battery.x, pos.battery.y, R, COLORS.battery, ent.battery.icon || ICONS.battery, ent.battery.name || this._t('battery'), ent.battery.entity, !!pos.battery.dalt);
     node('home', pos.home.x, pos.home.y, RH, COLORS.home, (ent.home && ent.home.icon) || ICONS.home, '', ent.home && ent.home.entity, false);
-    dev.forEach((d, i) => node(`dev${i}`, d.x, d.y, R, d.color || '#5DADE2', d.icon || 'mdi:flash', d.name || (d._rest ? this._t('rest') : ''), d._rest ? '' : d.entity, d.dalt));
+    dev.forEach((d) => node(`dev${d.idx}`, d.x, d.y, R, d.color || '#5DADE2', d.icon || 'mdi:flash', d.name || (d._rest ? this._t('rest') : ''), d._rest ? '' : d.entity, d.dalt));
 
     const linies = Object.entries(camins).map(([k, d]) =>
       `<path id="p-${k}" d="${d}" fill="none" stroke="${colorCami(k)}" stroke-width="1.5" stroke-linecap="round"/>`).join('');
@@ -304,7 +310,6 @@ class WatiuFluxCard extends HTMLElement {
         .extra:empty, .sub:empty { display: none; }
         .etiq { position: absolute; text-align: center; font-size: max(10px, ${cq(13)}); color: var(--secondary-text-color); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
         .node.inactiu, .node.inactiu + .etiq { opacity: .45; }
-        .node.amagat, .node.amagat + .etiq { display: none; }
         .node.convida { opacity: 1; animation: convida 2.4s ease-in-out infinite; }
         .node.convida + .etiq { opacity: 1; color: var(--primary-text-color); }
         @keyframes convida { 0%, 100% { box-shadow: 0 0 0 0 transparent; } 50% { box-shadow: 0 0 ${cq(16)} ${cq(3)} var(--c); } }
@@ -370,6 +375,11 @@ class WatiuFluxCard extends HTMLElement {
 
   _render() {
     if (!this._config || !this._hass) return;
+    // Consum de tots els aparells (també els amagats: compten per calcular «Resta»)
+    const totsDev = this._config.devices;
+    const dwTots = totsDev.map((d) => (d._rest ? 0 : Math.max(0, this._w(d.entity, d.invert))));
+    const vis = this._visibles(dwTots);
+    if (!this._vis || vis.join() !== this._vis.join()) { this._vis = vis; this._built = false; }
     if (!this._built) this._build();
     if (this._mode === 'avui') { this._renderAvui(); return; }
     const ent = this._config.entities;
@@ -388,13 +398,13 @@ class WatiuFluxCard extends HTMLElement {
     const casa = ent.home && ent.home.entity ? Math.max(0, this._w(ent.home.entity)) : s2h + b2h + g2h;
 
     // Consum de cada aparell; «Resta» és el que la casa gasta i no està mesurat
-    const dw = this._geo.dev.map((d) => (d._rest ? 0 : Math.max(0, this._w(d.entity, d.invert))));
-    const ri = this._geo.dev.findIndex((d) => d._rest);
+    const dw = dwTots;
+    const ri = totsDev.findIndex((d) => d._rest);
     if (ri >= 0) dw[ri] = Math.max(0, casa - dw.reduce((a, v) => a + v, 0));
 
     const flux = { sol_casa: [s2h, false], sol_bat: [s2b, false], sol_xarxa: [s2g, false],
       xarxa_casa: [g2h, false], bat_casa: [b2h, false], xarxa_bat: [g2b > 0 ? g2b : b2g, g2b <= 0] };
-    dw.forEach((w, i) => { flux[`dev${i}`] = [w, false]; });
+    this._geo.dev.forEach((d) => { flux[`dev${d.idx}`] = [dw[d.idx], false]; });
     this._pinta(flux, true);
 
     // Xarxa: franja de la tarifa i cost en directe
@@ -453,12 +463,12 @@ class WatiuFluxCard extends HTMLElement {
     const socAra = ent.battery ? this._num(ent.battery.soc) : null;
     const bateriaPlena = socAra != null && socAra >= this._config.surplus_battery_soc;
     const disponible = s2g + (bateriaPlena ? s2b : 0);
-    this._geo.dev.forEach((d, i) => {
-      const w = dw[i];
-      this._posa(`dev${i}`, this._fmt(w), '', '', w < 1);
-      const el = this._node(`dev${i}`);
+    const llindar = Math.max(1, this._config.hide_below_watts || 0);
+    this._geo.dev.forEach((d) => {
+      const w = dw[d.idx];
+      this._posa(`dev${d.idx}`, this._fmt(w), '', '', w < llindar);
+      const el = this._node(`dev${d.idx}`);
       if (!el) return;
-      el.classList.toggle('amagat', this._config.hide_inactive_devices && w < 1 && !d._rest);
       const cal = d.surplus_min != null ? d.surplus_min : this._config.surplus_watts;
       el.classList.toggle('convida', !!d.surplus && w < 1 && disponible >= cal);
     });
@@ -474,7 +484,7 @@ class WatiuFluxCard extends HTMLElement {
     const flux = {};
     for (const key of Object.keys(this._camins)) flux[key] = [0, false];
     this._pinta(flux, false);
-    this._geo.dev.forEach((d, i) => { const el = this._node(`dev${i}`); if (el) el.classList.remove('convida'); });
+    this._geo.dev.forEach((d) => { const el = this._node(`dev${d.idx}`); if (el) el.classList.remove('convida'); });
     if (!k || k.error) {
       this._capcalera(this._t(k && k.error ? 'no_data' : 'loading'));
       return;
@@ -487,14 +497,30 @@ class WatiuFluxCard extends HTMLElement {
     this._posa('battery', `↓ ${this._fmtKwh(carr)}`, '', `↑ ${this._fmtKwh(desc)}`, carr < 0.05 && desc < 0.05);
     this._posa('home', this._fmtKwh(casa), '', casa > 0 ? this._t('own', { p: Math.round((Math.min(casa, Math.max(0, sol - venut - carr) + desc) / casa) * 100) }) : '', false);
     let mesurat = 0;
-    this._geo.dev.forEach((d, i) => { if (!d._rest) mesurat += v(k[`dev${i}`]); });
-    this._geo.dev.forEach((d, i) => {
-      const e = d._rest ? Math.max(0, casa - mesurat) : v(k[`dev${i}`]);
-      this._posa(`dev${i}`, d.energy || d._rest ? this._fmtKwh(e) : '–', '', '', e < 0.05);
-      const c = this._camins[`dev${i}`];
+    this._config.devices.forEach((d, i) => { if (!d._rest) mesurat += v(k[`dev${i}`]); });
+    this._geo.dev.forEach((d) => {
+      const e = d._rest ? Math.max(0, casa - mesurat) : v(k[`dev${d.idx}`]);
+      this._posa(`dev${d.idx}`, d.energy || d._rest ? this._fmtKwh(e) : '–', '', '', e < 0.05);
+      const c = this._camins[`dev${d.idx}`];
       if (c) { c.path.style.opacity = e >= 0.05 ? 1 : 0.15; c.path.setAttribute('stroke-width', this._gruix(e * 400)); }
     });
     this._capcalera(this._t('today'));
+  }
+
+  // Quins aparells es dibuixen. A la vista d'avui, tots. A la d'ara, si hide_inactive_devices està activat,
+  // s'amaguen els que gasten menys de hide_below_watts. Per no fer pampallugues quan el consum balla
+  // al voltant del llindar, un aparell amagat només torna a sortir si el supera amb un marge.
+  _visibles(dw) {
+    const tots = this._config.devices.map((_, i) => i);
+    if (this._mode === 'avui' || !this._config.hide_inactive_devices) return tots;
+    const ll = Math.max(1, this._config.hide_below_watts || 0);
+    const marge = Math.max(2, ll * 0.2);
+    const abans = new Set(this._vis || tots);
+    return tots.filter((i) => {
+      const d = this._config.devices[i];
+      if (d._rest) return true;
+      return abans.has(i) ? dw[i] >= ll : dw[i] >= ll + marge;
+    });
   }
 
   _node(k) { return this.shadowRoot.querySelector(`.node[data-k="${k}"]`); }
@@ -628,7 +654,8 @@ const ETIQUETES = {
     importat: 'Fet: {n} aparells importats.', sense_energia: 'El tauler d’energia no té cap font de xarxa o plaques amb potència.', error: 'No s’ha pogut llegir el tauler d’energia.',
     afegeix: 'Afegeix un aparell', amunt: 'Puja', avall: 'Baixa', treu: 'Treu', aparell: 'Aparell',
     title: 'Títol', layout: 'Disposició', vertical: 'Vertical (mòbil)', horizontal: 'Horitzontal (pantalla ampla)', language: 'Idioma', auto: 'El de Home Assistant',
-    hide_inactive_devices: 'Amaga els aparells a 0 W',
+    hide_inactive_devices: 'Amaga els aparells apagats',
+    hide_below_watts: 'Considera apagat per sota de (W)',
     entity: 'Sensor de potència (W o kW)', invert: 'Inverteix el signe', energy: 'Sensor d’energia (kWh) per a la vista «avui»',
     grid_entity: 'Potència de la xarxa (positiu = compres)', price: 'Preu de compra (€/kWh)', price_export: 'Preu de venda (€/kWh)',
     period_entity: 'Sensor del tram de tarifa (P1/P2/P3)', period_attribute: 'Atribut del tram (si no és l’estat)', energy_in: 'Energia comprada (kWh)', energy_out: 'Energia venuda (kWh)',
@@ -645,7 +672,8 @@ const ETIQUETES = {
     importat: 'Hecho: {n} aparatos importados.', sense_energia: 'El panel de energía no tiene ninguna fuente de red o placas con potencia.', error: 'No se ha podido leer el panel de energía.',
     afegeix: 'Añadir un aparato', amunt: 'Subir', avall: 'Bajar', treu: 'Quitar', aparell: 'Aparato',
     title: 'Título', layout: 'Disposición', vertical: 'Vertical (móvil)', horizontal: 'Horizontal (pantalla ancha)', language: 'Idioma', auto: 'El de Home Assistant',
-    hide_inactive_devices: 'Ocultar los aparatos a 0 W',
+    hide_inactive_devices: 'Ocultar los aparatos apagados',
+    hide_below_watts: 'Considerar apagado por debajo de (W)',
     entity: 'Sensor de potencia (W o kW)', invert: 'Invertir el signo', energy: 'Sensor de energía (kWh) para la vista «hoy»',
     grid_entity: 'Potencia de la red (positivo = compras)', price: 'Precio de compra (€/kWh)', price_export: 'Precio de venta (€/kWh)',
     period_entity: 'Sensor del tramo de tarifa (P1/P2/P3)', period_attribute: 'Atributo del tramo (si no es el estado)', energy_in: 'Energía comprada (kWh)', energy_out: 'Energía vendida (kWh)',
@@ -662,7 +690,8 @@ const ETIQUETES = {
     importat: 'Done: {n} devices imported.', sense_energia: 'The Energy dashboard has no grid or solar source with a power sensor.', error: 'Could not read the Energy dashboard.',
     afegeix: 'Add a device', amunt: 'Up', avall: 'Down', treu: 'Remove', aparell: 'Device',
     title: 'Title', layout: 'Layout', vertical: 'Vertical (phone)', horizontal: 'Horizontal (wide screen)', language: 'Language', auto: 'Home Assistant’s',
-    hide_inactive_devices: 'Hide devices at 0 W',
+    hide_inactive_devices: 'Hide devices that are off',
+    hide_below_watts: 'Treat as off below (W)',
     entity: 'Power sensor (W or kW)', invert: 'Invert sign', energy: 'Energy sensor (kWh) for the today view',
     grid_entity: 'Grid power (positive = importing)', price: 'Import price (per kWh)', price_export: 'Export price (per kWh)',
     period_entity: 'Tariff period sensor (P1/P2/P3)', period_attribute: 'Period attribute (if not the state)', energy_in: 'Energy imported (kWh)', energy_out: 'Energy exported (kWh)',
@@ -738,17 +767,19 @@ class WatiuFluxCardEditor extends HTMLElement {
     return [
       {
         clau: 'general', obert: true,
-        dades: { title: c.title, layout: c.layout || 'horizontal', language: c.language || 'auto', hide_inactive_devices: !!c.hide_inactive_devices },
+        dades: { title: c.title, layout: c.layout || 'horizontal', language: c.language || 'auto', hide_inactive_devices: !!c.hide_inactive_devices, hide_below_watts: c.hide_below_watts },
         esquema: [
           { name: 'title', selector: TEXT },
           { name: 'layout', selector: { select: { mode: 'dropdown', options: [{ value: 'vertical', label: this._l('vertical') }, { value: 'horizontal', label: this._l('horizontal') }] } } },
           { name: 'language', selector: { select: { mode: 'dropdown', options: [{ value: 'auto', label: this._l('auto') }, { value: 'ca', label: 'Català' }, { value: 'es', label: 'Español' }, { value: 'en', label: 'English' }] } } },
           { name: 'hide_inactive_devices', selector: BOOL },
+          { name: 'hide_below_watts', selector: NUM(1, 500, 1) },
         ],
         desa: (d) => {
           Object.assign(c, net({ title: d.title, layout: d.layout, hide_inactive_devices: d.hide_inactive_devices }));
           if (!d.title) delete c.title;
           if (!d.hide_inactive_devices) delete c.hide_inactive_devices;
+          if (d.hide_below_watts && d.hide_below_watts !== 1) c.hide_below_watts = d.hide_below_watts; else delete c.hide_below_watts;
           if (d.language && d.language !== 'auto') c.language = d.language; else delete c.language;
         },
       },

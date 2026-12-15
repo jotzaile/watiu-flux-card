@@ -68,7 +68,8 @@ A complete example is in [`examples/vertical.yaml`](examples/vertical.yaml).
 | `width_watts` | `6000` | Power that gives the thickest line. |
 | `surplus_watts` | `300` | Default surplus needed to highlight a `surplus` device. |
 | `surplus_battery_soc` | `80` | From this battery charge (%), solar going into the battery also counts as surplus. |
-| `hide_inactive_devices` | `false` | Hide devices at 0 W. |
+| `hide_inactive_devices` | `false` | Hide devices that are off. Hidden devices leave no gap and no line; the rest move up. The today view always shows every device. |
+| `hide_below_watts` | `1` | A device counts as off below this power. Useful for plugs that read 1–2 W on standby. |
 | `rest` | `{ name: Other }` | Unmeasured-consumption node. `false` to hide it. Needs `entities.home`. |
 | `language` | Home Assistant's | `ca`, `es` or `en`. Any other language falls back to English. |
 | `kw_threshold` | `1000` | From this power (W) values are shown in kW. `0` = always kW. |
