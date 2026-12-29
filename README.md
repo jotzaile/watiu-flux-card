@@ -37,13 +37,14 @@ Each line carries one dot that moves faster the more power flows through it, and
 
 ### Marketplace (Home Assistant 2026.11 and newer)
 
-1. **Settings → Marketplace** → ⋮ → **Custom repositories** → add `https://github.com/jotzaile/watiu-flux-card`, category **Dashboard**.
-2. Install **Watiu Flux Card** and reload the browser.
-3. Edit a dashboard → **Add card** → **Watiu Flux Card**. It fills itself from your Energy dashboard.
+Watiu Flux Card is in the default Marketplace catalog.
+
+1. **Settings → Marketplace**, search for **Watiu Flux Card** and install it. Reload the browser.
+2. Edit a dashboard → **Add card** → **Watiu Flux Card**. It fills itself from your Energy dashboard.
 
 ### HACS (Home Assistant 2026.10 and older)
 
-Same steps from **HACS → ⋮ → Custom repositories**.
+Search for **Watiu Flux Card** in HACS and install it.
 
 ### Manual
 
