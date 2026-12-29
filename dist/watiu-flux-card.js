@@ -41,7 +41,13 @@
  * kwh_decimals: 1            # decimals en kWh (per defecte, 1 per sota de 10 kWh i 0 per sobre)
  * currency: €                # símbol de la moneda del cost
  */
-const VERSIO = '0.7.0';
+const VERSIO = '0.7.2';
+
+// Tot el que ve de la configuració (o del panell d'Energia) s'escapa abans
+// d'entrar a l'HTML, i els colors només s'accepten si tenen forma de color.
+const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const COLOR_OK = /^(#[0-9a-f]{3,8}|[a-z]{3,30}|(rgb|hsl)a?\([0-9.,%\s/deg]+\)|var\(--[a-z0-9-]+\))$/i;
+const colorSegur = (c, perDefecte) => (typeof c === 'string' && COLOR_OK.test(c.trim()) ? c.trim() : perDefecte);
 
 const COLORS = { solar: '#FF9800', grid: '#A280DB', battery: '#F06292', home: '#FF9800', rest: '#7F8C8D' };
 const ICONS = { solar: 'mdi:solar-power-variant', grid: 'mdi:transmission-tower', battery: 'mdi:home-battery', home: 'mdi:home', rest: 'mdi:help-circle-outline' };
@@ -264,11 +270,16 @@ class WatiuFluxCard extends HTMLElement {
     const pcy = (y) => `${(y / alt) * 100}%`;
     const perIdx = {};
     dev.forEach((d) => { perIdx[d.idx] = d; });
-    const colorCami = (k) => k.startsWith('dev') ? (perIdx[+k.slice(3)].color || '#5DADE2')
+    const colorCami = (k) => k.startsWith('dev') ? colorSegur(perIdx[+k.slice(3)].color, '#5DADE2')
       : k.startsWith('sol') ? COLORS.solar : k.startsWith('bat') ? COLORS.battery : COLORS.grid;
 
     const nodes = [];
-    const node = (clau, x, y, r, color, icona, etiqueta, entitat, etiquetaDalt) => nodes.push(`
+    const node = (clau, x, y, r, colorCru, iconaCru, etiquetaCru, entitatCru, etiquetaDalt) => {
+      const color = colorSegur(colorCru, '#5DADE2');
+      const icona = esc(iconaCru);
+      const etiqueta = esc(etiquetaCru);
+      const entitat = esc(entitatCru);
+      nodes.push(`
       <div class="node" data-k="${clau}" data-e="${entitat || ''}" style="left:${pc(x - r)};top:${pcy(y - r)};width:${pc(2 * r)};height:${pcy(2 * r)};--c:${color};border-color:${color}">
         <ha-icon icon="${icona}" style="color:${color}"></ha-icon>
         <span class="extra" data-x="${clau}"></span>
@@ -276,6 +287,7 @@ class WatiuFluxCard extends HTMLElement {
         <span class="sub" data-s="${clau}"></span>
       </div>
       ${etiqueta ? `<div class="etiq" data-l="${clau}" style="left:${pc(x - 64)};width:${pc(128)};top:${pcy(etiquetaDalt ? y - r - 30 : y + r + 8)}">${etiqueta}</div>` : ''}`);
+    };
 
     if (ent.solar) node('solar', pos.solar.x, pos.solar.y, R, COLORS.solar, ent.solar.icon || ICONS.solar, ent.solar.name || this._t('solar'), ent.solar.entity, !!pos.solar.dalt);
     if (ent.grid) node('grid', pos.grid.x, pos.grid.y, R, COLORS.grid, ent.grid.icon || ICONS.grid, ent.grid.name || this._t('grid'), ent.grid.entity, !!pos.grid.dalt);
@@ -316,8 +328,8 @@ class WatiuFluxCard extends HTMLElement {
       </style>
       <ha-card>
         <div class="cap">
-          <span class="titol">${this._config.title || ''}</span>
-          <span class="mode" title="${this._t('toggle')}"></span>
+          <span class="titol">${esc(this._config.title)}</span>
+          <span class="mode" title="${esc(this._t('toggle'))}"></span>
         </div>
         <div class="tela">
           <svg viewBox="0 0 ${amp} ${alt}" preserveAspectRatio="xMidYMid meet">${linies}${punts}</svg>
@@ -1016,6 +1028,6 @@ if (!customElements.get('watiu-flux-card')) {
   customElements.define('watiu-flux-card', WatiuFluxCard);
   if (!customElements.get('watiu-flux-card-editor')) customElements.define('watiu-flux-card-editor', WatiuFluxCardEditor);
   window.customCards = window.customCards || [];
-  window.customCards.push({ type: 'watiu-flux-card', name: 'Watiu Flux Card', description: TEXTOS[idioma(navigator.language)].desc, documentationURL: 'https://watiu.cat' });
+  window.customCards.push({ type: 'watiu-flux-card', name: 'Watiu Flux Card', description: TEXTOS[idioma(navigator.language)].desc, documentationURL: 'https://github.com/jotzaile/watiu-flux-card' });
   console.info(`%c WATIU-FLUX-CARD %c ${VERSIO} `, 'background:#1F2A24;color:#E0A526', 'background:#E0A526;color:#1F2A24');
 }

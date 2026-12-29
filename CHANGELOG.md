@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.2 — 2026-12-29
+- **Security:** titles, names, icons and entity ids from the configuration (or from the Energy dashboard) are now escaped before they reach the card's HTML, and colours are only accepted if they look like a colour. A name with `<` or `&` no longer breaks the layout, and HTML in a name can no longer run in the browser. Thanks to the Home Assistant Marketplace review.
+- The "Documentation" link in the card picker now opens this repository.
+
 ## 0.7.0 — 2026-12-15
 - **Hidden devices really disappear.** With `hide_inactive_devices`, devices that are off are taken out of the layout: no empty slot, no line, and the others move up to fill the gap.
 - **`hide_below_watts`** option (also in the visual editor): a device counts as off below this power, for plugs that read 1–2 W on standby. A hidden device only comes back when it goes clearly above the threshold, so the card doesn't flicker.
